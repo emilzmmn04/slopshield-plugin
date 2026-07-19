@@ -1,10 +1,15 @@
 const extensionApi = globalThis.browser ?? globalThis.chrome;
 const API_BASE_URL = "https://slopshield-api.chkn.computer";
-const DEFAULT_SETTINGS = Object.freeze({ enabled: true });
+const PRIVACY_NOTICE_VERSION = 1;
+const DEFAULT_SETTINGS = Object.freeze({ enabled: false, privacyConsentVersion: 0 });
 
 extensionApi.runtime.onInstalled.addListener(async () => {
   const current = await extensionApi.storage.sync.get(DEFAULT_SETTINGS);
-  await extensionApi.storage.sync.set(current);
+  if (current.privacyConsentVersion !== PRIVACY_NOTICE_VERSION) {
+    await extensionApi.storage.sync.set({ enabled: false, privacyConsentVersion: 0 });
+  } else {
+    await extensionApi.storage.sync.set({ enabled: current.enabled === true });
+  }
 });
 
 extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -29,7 +34,9 @@ async function analyzeVideos(videos) {
   if (!Array.isArray(videos) || videos.length === 0) return { ok: true, results: [] };
 
   const settings = await extensionApi.storage.sync.get(DEFAULT_SETTINGS);
-  if (!settings.enabled) return { ok: true, results: [] };
+  if (!settings.enabled || settings.privacyConsentVersion !== PRIVACY_NOTICE_VERSION) {
+    return { ok: true, results: [] };
+  }
 
   const batch = videos.slice(0, 100);
   const response = await fetch(`${API_BASE_URL}/v1/analyses`, {

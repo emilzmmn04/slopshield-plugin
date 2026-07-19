@@ -8,6 +8,8 @@
   --accent: #2563eb;
   --success: #23835a;
   --danger: #c43d3d;
+  --warning: #a55b13;
+  --warning-surface: #fff8ed;
   --radius: 10px;
 }
 
@@ -22,6 +24,10 @@ body {
   background: var(--background);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .shell {
@@ -118,6 +124,133 @@ h1 {
 .switch input:focus-visible + .switch-track {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.switch:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.consent-panel {
+  padding: 16px;
+  border: 1px solid #efd8b9;
+  border-radius: 12px;
+  background: var(--warning-surface);
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.eyebrow {
+  color: var(--warning);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+h2 {
+  margin: 7px 0 8px;
+  font-size: 17px;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.consent-copy {
+  color: #484139;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.data-facts {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.data-facts div {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #eadcc9;
+}
+
+.data-facts dt,
+.data-facts dd {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.data-facts dt {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.data-facts dd {
+  color: #595149;
+}
+
+.consent-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+button {
+  font: inherit;
+}
+
+.primary-button {
+  min-height: 38px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+  background: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.primary-button:hover {
+  background: #30343a;
+}
+
+.primary-button:focus-visible,
+.text-button:focus-visible,
+.privacy-link:focus-visible,
+.consent-summary a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.text-button {
+  padding: 8px 2px;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.privacy-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: #574733;
+  font-size: 11px;
+  text-underline-offset: 2px;
+}
+
+.consent-summary {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+}
+
+.consent-summary a {
+  color: inherit;
+  text-underline-offset: 2px;
 }
 
 .status-panel {

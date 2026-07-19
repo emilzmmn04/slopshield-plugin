@@ -22,7 +22,37 @@
         </label>
       </header>
 
-      <section class="status-panel" aria-live="polite">
+      <section id="consentPanel" class="consent-panel" aria-labelledby="consentTitle">
+        <p class="eyebrow">Before SlopShield starts</p>
+        <h2 id="consentTitle">Automatic captions, clearly explained.</h2>
+        <p class="consent-copy">
+          SlopShield reads visible YouTube video and channel IDs. When the API needs evidence, the extension
+          automatically fetches that video's YouTube-provided captions and sends the video URL, channel ID,
+          and transcript to <strong>slopshield-api.chkn.computer</strong> for classification.
+        </p>
+        <dl class="data-facts">
+          <div>
+            <dt>Not sent</dt>
+            <dd>YouTube cookies, passwords, or account identity</dd>
+          </div>
+          <div>
+            <dt>Server sees</dt>
+            <dd>Your IP through Cloudflare; transcripts may be stored</dd>
+          </div>
+        </dl>
+        <div class="consent-actions">
+          <button id="acceptConsent" class="primary-button" type="button">Enable SlopShield</button>
+          <button id="declineConsent" class="text-button" type="button">Not now</button>
+        </div>
+        <a class="privacy-link" href="../privacy/privacy.html" target="_blank" rel="noreferrer">Read the full data-use notice</a>
+      </section>
+
+      <p id="consentSummary" class="consent-summary" hidden>
+        YouTube-provided captions only ·
+        <a href="../privacy/privacy.html" target="_blank" rel="noreferrer">Data use</a>
+      </p>
+
+      <section id="statusPanel" class="status-panel" aria-live="polite" hidden>
         <div class="status-copy">
           <span id="statusDot" class="status-dot"></span>
           <span id="statusText">Checking engine…</span>
@@ -30,7 +60,7 @@
         <span id="latency" class="latency">—</span>
       </section>
 
-      <section class="counter-panel">
+      <section id="counterPanel" class="counter-panel" hidden>
         <p class="counter-label">AI videos hidden on this page</p>
         <p id="blockedCount" class="counter">00</p>
       </section>

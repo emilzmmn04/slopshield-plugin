@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SlopShield data use</title>
+    <link rel="stylesheet" href="privacy.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="mark" aria-hidden="true">S</span>
+        <div>
+          <p class="eyebrow">SlopShield</p>
+          <h1>Data use, without the fine-print fog.</h1>
+        </div>
+      </header>
+
+      <section class="lead">
+        <p>
+          SlopShield is off until you accept its data use. It automatically obtains captions supplied by YouTube;
+          there is no form for users to type or upload a transcript.
+        </p>
+      </section>
+
+      <section>
+        <h2>What leaves your browser</h2>
+        <ul>
+          <li>Video URLs and immutable YouTube channel IDs visible on supported YouTube pages.</li>
+          <li>YouTube-provided captions only when the SlopShield API requests evidence for that video.</li>
+          <li>Your network IP is necessarily visible to Cloudflare and the API server.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>What SlopShield does not send</h2>
+        <ul>
+          <li>YouTube cookies, passwords, account identity, search text, or complete watch history.</li>
+          <li>Shorts, microphone audio, files from your device, or captions you manually enter.</li>
+          <li>BotGuard/WebPO tokens; those remain in the active YouTube page.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Why the API receives it</h2>
+        <p>
+          The API uses video/channel identity to reuse existing classifications. If no classification exists, a
+          YouTube-provided transcript can be stored as model evidence and used to calculate a video or channel verdict.
+        </p>
+      </section>
+
+      <section class="warning">
+        <h2>Hackathon backend notice</h2>
+        <p>
+          The current API runs on a teammate's home server through Cloudflare. Its final retention period, deletion
+          process, operator-access rules, and public privacy contact have not yet been implemented. This build should
+          remain limited to informed team testers until those backend controls are in place.
+        </p>
+      </section>
+
+      <section>
+        <h2>Your control</h2>
+        <p>
+          Choosing “Not now” keeps SlopShield off. After consenting, the popup switch stops new scanning and
+          transmission immediately. Uninstalling clears extension settings, but it does not delete data already held by
+          the API; the backend team must provide that deletion route before public release.
+        </p>
+      </section>
+
+      <footer>
+        <p>Data-use notice version 1 · 19 July 2026</p>
+        <a href="https://github.com/emilzmmn04/slopshield-plugin" rel="noreferrer">Project repository</a>
+      </footer>
+    </main>
+  </body>
+</html>

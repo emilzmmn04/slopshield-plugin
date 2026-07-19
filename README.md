@@ -31,6 +31,8 @@ Firefox removes temporary add-ons when the browser closes. Everyday installation
 
 The popup reports API/engine health and the number of AI videos hidden on the current page.
 
+SlopShield starts **off**. The first popup explains exactly which YouTube data leaves the browser and requires an explicit choice before scanning begins. The transcript is obtained automatically from the selected video's YouTube-provided captions; users never type or upload transcript text. Choosing “Not now” keeps all scanning and API submission disabled.
+
 ## Behavior
 
 The extension extracts each video's immutable `UC…` channel ID from YouTube renderer data (with no handle/name fallback), then sends discovered videos to `POST /v1/analyses` in batches of up to 50. Cached video or channel classifications are applied immediately. For a new channel, the API selects one evidence video; its transcript is fetched only after its card enters the viewport. Other videos from that channel wait and inherit the evidence verdict without fetching transcripts.
@@ -64,5 +66,9 @@ popup/                   On/off switch, health, and hidden count
 ## API configuration
 
 The API URL is `https://slopshield-api.chkn.computer`, defined in `src/background.js`. The origin must also appear under `host_permissions` in both browser manifests.
+
+## Privacy release gate
+
+The packaged [data-use notice](privacy/privacy.html) describes the current behavior honestly, including that the hackathon API is a teammate-operated home server behind Cloudflare. This extension must remain limited to informed team testers until the backend has an enforced retention period, a deletion process, operator-access rules, and a private support/privacy contact. Turning the popup switch off stops new collection but cannot delete records already stored by the API.
 
 See [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) for the API fields used by the extension.

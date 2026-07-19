@@ -1,6 +1,7 @@
 (() => {
   const extensionApi = globalThis.browser ?? globalThis.chrome;
-  const DEFAULT_SETTINGS = { enabled: true };
+  const PRIVACY_NOTICE_VERSION = 1;
+  const DEFAULT_SETTINGS = { enabled: false, privacyConsentVersion: 0 };
   const CARD_SELECTOR = [
     "ytd-rich-item-renderer",
     "ytd-video-renderer",
@@ -50,10 +51,14 @@
     settings = await extensionApi.storage.sync.get(DEFAULT_SETTINGS);
 
     extensionApi.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== "sync" || !changes.enabled) return;
-      settings.enabled = changes.enabled.newValue;
+      if (areaName !== "sync" || (!changes.enabled && !changes.privacyConsentVersion)) return;
+      if (changes.enabled) settings.enabled = changes.enabled.newValue === true;
+      if (changes.privacyConsentVersion) {
+        settings.privacyConsentVersion = Number(changes.privacyConsentVersion.newValue) || 0;
+      }
 
-      if (!settings.enabled || isShortsPage()) {
+      if (!isProtectionActive() || isShortsPage()) {
+        suspendWork();
         revealAllCards();
         removePageNotice();
         reapplyKnownClassifications();
@@ -103,6 +108,22 @@
     scheduleScan(0);
   }
 
+  function suspendWork() {
+    generation += 1;
+    window.clearTimeout(scanTimer);
+    window.clearTimeout(analysisTimer);
+    window.clearTimeout(transcriptTimer);
+    scanTimer = null;
+    analysisTimer = null;
+    transcriptTimer = null;
+    analysisQueue.clear();
+    transcriptQueue.clear();
+    pendingIds.clear();
+    transcriptPendingIds.clear();
+    transcriptRetryIds.clear();
+    viewportDeferredIds.clear();
+  }
+
   function scheduleScan(delay = 180) {
     if (scanTimer !== null) return;
     scanTimer = window.setTimeout(() => {
@@ -112,7 +133,7 @@
   }
 
   function scanPage() {
-    if (!settings.enabled || isShortsPage()) return;
+    if (!isProtectionActive() || isShortsPage()) return;
 
     for (const card of document.querySelectorAll(CARD_SELECTOR)) {
       const discoveredVideo = readVideo(card);
@@ -167,7 +188,7 @@
   }
 
   async function flushAnalysisQueue() {
-    if (!settings.enabled || analysisQueue.size === 0) return;
+    if (!isProtectionActive() || analysisQueue.size === 0) return;
 
     const requestGeneration = generation;
     const batch = [...analysisQueue.values()]
@@ -281,7 +302,7 @@
 
   function pumpTranscriptQueue() {
     if (
-      !settings.enabled ||
+      !isProtectionActive() ||
       transcriptInFlight >= TRANSCRIPT_CONCURRENCY ||
       transcriptQueue.size === 0 ||
       transcriptTimer !== null
@@ -495,7 +516,7 @@
   }
 
   function applyClassification(card, classification) {
-    const shouldHide = settings.enabled && !isShortsPage() && classification.isAi;
+    const shouldHide = isProtectionActive() && !isShortsPage() && classification.isAi;
     card.classList.toggle(HIDDEN_CLASS, shouldHide);
     const inherited = classification.source === "channel";
     setCardStatus(
@@ -601,5 +622,9 @@
 
   function isShortsPage() {
     return location.pathname.startsWith("/shorts/");
+  }
+
+  function isProtectionActive() {
+    return settings.enabled === true && settings.privacyConsentVersion === PRIVACY_NOTICE_VERSION;
   }
 })();
