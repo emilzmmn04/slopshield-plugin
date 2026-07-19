@@ -32,7 +32,7 @@ export function normalizeApiResults(payload, requestedVideos) {
     throw new ValidationError("SlopShield API response is missing analyses");
   }
 
-  const requestedIds = new Set(requestedVideos.map((video) => video.videoId));
+  const requestedById = new Map(requestedVideos.map((video) => [video.videoId, video]));
   const analysesByVideoId = new Map();
 
   for (const [index, analysis] of payload.analyses.entries()) {
@@ -41,8 +41,11 @@ export function normalizeApiResults(payload, requestedVideos) {
     }
 
     const videoId = analysis.video_id;
-    if (!VIDEO_ID_PATTERN.test(videoId ?? "") || !requestedIds.has(videoId)) {
+    if (!VIDEO_ID_PATTERN.test(videoId ?? "") || !requestedById.has(videoId)) {
       throw new ValidationError(`analysis ${index} has an unknown video_id`);
+    }
+    if (analysis.channel_id !== requestedById.get(videoId).channelId) {
+      throw new ValidationError(`analysis ${index} has a mismatched channel_id`);
     }
     if (analysesByVideoId.has(videoId)) {
       throw new ValidationError(`analysis response contains duplicate video_id ${videoId}`);

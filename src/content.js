@@ -33,6 +33,9 @@
   let transcriptNextStartAt = 0;
   let transcriptFailureStreak = 0;
   let analysisFailureStreak = 0;
+  let analysisInFlight = false;
+  let analysisNextAllowedAt = 0;
+  let analysisTimerDueAt = 0;
   const cardsByVideoId = new Map();
   const videoById = new Map();
   const analysisQueue = new Map();
@@ -46,6 +49,7 @@
   const failedVideoIds = new Map();
   const viewportDeferredIds = new Set();
   const transcriptRequests = new Map();
+  const cachedTranscriptsByVideoId = new Map();
   const observedCards = new WeakSet();
   const viewportObserver = new IntersectionObserver(handleViewportChanges, { threshold: 0.01 });
 
@@ -91,6 +95,7 @@
     window.clearTimeout(transcriptTimer);
     scanTimer = null;
     analysisTimer = null;
+    analysisTimerDueAt = 0;
     transcriptTimer = null;
     analysisQueue.clear();
     transcriptQueue.clear();
@@ -98,7 +103,9 @@
     transcriptPendingIds.clear();
     transcriptRetryIds.clear();
     transcriptFailures.clear();
+    cachedTranscriptsByVideoId.clear();
     analysisFailureStreak = 0;
+    analysisNextAllowedAt = 0;
     transcriptNeededVideos.clear();
     classificationByVideoId.clear();
     failedVideoIds.clear();
@@ -166,16 +173,29 @@
   }
 
   function scheduleAnalysis(delay = 220) {
-    if (analysisTimer !== null) return;
+    const dueAt = Math.max(Date.now() + Math.max(0, delay), analysisNextAllowedAt);
+    if (
+      analysisTimer !== null &&
+      analysisTimerDueAt <= dueAt &&
+      analysisTimerDueAt >= analysisNextAllowedAt
+    ) return;
+    if (analysisTimer !== null) window.clearTimeout(analysisTimer);
+    analysisTimerDueAt = dueAt;
     analysisTimer = window.setTimeout(() => {
       analysisTimer = null;
+      analysisTimerDueAt = 0;
       void flushAnalysisQueue();
-    }, delay);
+    }, Math.max(0, dueAt - Date.now()));
   }
 
   async function flushAnalysisQueue() {
-    if (!settings.enabled || analysisQueue.size === 0) return;
+    if (analysisInFlight || !settings.enabled || analysisQueue.size === 0) return;
+    if (Date.now() < analysisNextAllowedAt) {
+      scheduleAnalysis(analysisNextAllowedAt - Date.now());
+      return;
+    }
 
+    analysisInFlight = true;
     const requestGeneration = generation;
     const batch = [...analysisQueue.values()]
       .sort((left, right) => Number(isVideoInViewport(right.videoId)) - Number(isVideoInViewport(left.videoId)))
@@ -198,6 +218,7 @@
       }
 
       analysisFailureStreak = 0;
+      analysisNextAllowedAt = 0;
 
       for (let index = 0; index < batch.length; index += 1) {
         const video = batch[index];
@@ -235,8 +256,10 @@
         for (const video of batch) analysisQueue.set(video.videoId, video);
         analysisFailureStreak += 1;
         retryDelay = analysisRetryDelay(error?.retryAfterMs);
+        analysisNextAllowedAt = Date.now() + retryDelay;
       }
     } finally {
+      analysisInFlight = false;
       for (const video of batch) pendingIds.delete(video.videoId);
       if (analysisQueue.size > 0) scheduleAnalysis(retryDelay ?? 220);
     }
@@ -327,22 +350,33 @@
   }
 
   async function fetchAndSubmitTranscript(video, requestGeneration) {
-    let transcriptFetched = false;
+    let transcriptFetched = cachedTranscriptsByVideoId.has(video.videoId);
     try {
-      const transcript = await requestTranscript(video.videoId);
-      transcriptFetched = true;
-      transcriptFailureStreak = 0;
-      transcriptFailures.delete(video.videoId);
+      let transcriptText = cachedTranscriptsByVideoId.get(video.videoId);
+      if (transcriptText === undefined) {
+        const transcript = await requestTranscript(video.videoId);
+        transcriptText = transcript.transcript;
+        cachedTranscriptsByVideoId.set(video.videoId, transcriptText);
+        transcriptFetched = true;
+        transcriptFailureStreak = 0;
+        transcriptFailures.delete(video.videoId);
+      }
       if (requestGeneration !== generation) return;
 
       const response = await extensionApi.runtime.sendMessage({
         type: "ANALYZE_VIDEOS",
-        videos: [{ ...video, transcript: transcript.transcript }],
+        videos: [{ ...video, transcript: transcriptText }],
       });
       if (requestGeneration !== generation) return;
-      if (!response?.ok) throw new Error(response?.error || "Transcript submission failed");
+      if (!response?.ok) {
+        const error = new Error(response?.error || "Transcript submission failed");
+        error.retryable = response?.retryable !== false;
+        error.retryAfterMs = Number.isFinite(response?.retryAfterMs) ? response.retryAfterMs : null;
+        throw error;
+      }
 
       // The API now owns the transcript even when analysis remains queued.
+      cachedTranscriptsByVideoId.delete(video.videoId);
       transcriptNeededVideos.delete(video.videoId);
       const result = response.results[0];
       if (result?.status === "completed" && typeof result.isAi === "boolean") {
@@ -363,14 +397,16 @@
       if (retryable && failures < 3 && requestGeneration === generation) {
         console.debug(`SlopShield will retry transcript ${video.videoId} (attempt ${failures})`);
         transcriptRetryIds.add(video.videoId);
+        const retryDelay = Math.max(2_000 * failures, error?.retryAfterMs ?? 0);
         window.setTimeout(() => {
           if (requestGeneration !== generation || classificationByVideoId.has(video.videoId)) return;
           transcriptRetryIds.delete(video.videoId);
           enqueueTranscript(video);
-        }, 2_000 * failures);
+        }, retryDelay);
       } else {
         console.warn(`SlopShield could not fetch transcript ${video.videoId}; leaving it visible:`, error);
         transcriptFailures.delete(video.videoId);
+        cachedTranscriptsByVideoId.delete(video.videoId);
         markFailed(video.videoId, retryable ? "check-failed" : "unavailable");
       }
     }

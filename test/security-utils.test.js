@@ -52,6 +52,7 @@ test("maps API analyses by video identity rather than response order", () => {
   const results = normalizeApiResults({ analyses: [
     {
       video_id: second.videoId,
+      channel_id: second.channelId,
       status: "missing",
       needs_transcript: true,
       is_ai: null,
@@ -59,6 +60,7 @@ test("maps API analyses by video identity rather than response order", () => {
     },
     {
       video_id: video.videoId,
+      channel_id: video.channelId,
       status: "completed",
       needs_transcript: false,
       is_ai: false,
@@ -77,11 +79,18 @@ test("rejects duplicate, unknown, incomplete, or missing analyses", () => {
   assert.throws(() => normalizeApiResults({ analyses: [] }, requested), ValidationError);
   assert.throws(() => normalizeApiResults({ analyses: [{
     video_id: video.videoId,
+    channel_id: video.channelId,
     status: "completed",
     is_ai: null,
   }] }, requested), ValidationError);
   assert.throws(() => normalizeApiResults({ analyses: [{
     video_id: "M7lc1UVf-VE",
+    channel_id: video.channelId,
+    status: "queued",
+  }] }, requested), ValidationError);
+  assert.throws(() => normalizeApiResults({ analyses: [{
+    video_id: video.videoId,
+    channel_id: "UCabcdefghijklmnopqrstuv",
     status: "queued",
   }] }, requested), ValidationError);
 });

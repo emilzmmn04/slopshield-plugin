@@ -17,6 +17,8 @@ const REQUEST_KEY = "O43z0dpjhgX20SCx4KAo";
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_ACTIVE_TRANSCRIPT_REQUESTS = 2;
+const TRANSCRIPT_REQUEST_TIMEOUT_MS = 25_000;
+const MAX_WATCH_RESPONSE_BYTES = 4 * 1024 * 1024;
 const MAX_CAPTION_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
@@ -25,7 +27,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
   let minterPromise = null;
   let minterExpiresAt = 0;
   let channelScanTimer = null;
-  const activeTranscriptRequests = new Set();
+  const activeTranscriptRequests = new Map();
 
   startChannelAnnotations();
   window.addEventListener("message", (event) => {
@@ -50,8 +52,10 @@ if (!globalThis.__slopShieldTranscriptBridge) {
       return;
     }
 
-    activeTranscriptRequests.add(requestId);
-    void fetchTranscript(videoId)
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), TRANSCRIPT_REQUEST_TIMEOUT_MS);
+    activeTranscriptRequests.set(requestId, controller);
+    void withAbort(fetchTranscript(videoId, controller.signal), controller.signal)
       .then((result) => {
         postTranscriptResponse({ requestId, videoId, ok: true, ...result });
       })
@@ -64,7 +68,10 @@ if (!globalThis.__slopShieldTranscriptBridge) {
           retryable: isRetryableError(error),
         });
       })
-      .finally(() => activeTranscriptRequests.delete(requestId));
+      .finally(() => {
+        window.clearTimeout(timeout);
+        activeTranscriptRequests.delete(requestId);
+      });
   });
 
   function startChannelAnnotations() {
@@ -218,14 +225,15 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     return null;
   }
 
-  async function fetchTranscript(videoId) {
+  async function fetchTranscript(videoId, signal) {
     const watchResponse = await fetch(`/watch?v=${encodeURIComponent(videoId)}`, {
       credentials: "include",
       headers: { accept: "text/html" },
+      signal,
     });
     if (!watchResponse.ok) throw new Error(`YouTube watch page returned HTTP ${watchResponse.status}`);
 
-    const html = await watchResponse.text();
+    const html = await readBoundedText(watchResponse, MAX_WATCH_RESPONSE_BYTES, "YouTube watch page");
     const player = extractAssignedJson(html, "ytInitialPlayerResponse");
     const tracks = player?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
     if (!tracks.length) {
@@ -237,17 +245,17 @@ if (!globalThis.__slopShieldTranscriptBridge) {
       tracks.find((item) => item.languageCode?.startsWith("en")) ??
       tracks[0];
 
-    const minter = await getMinter();
+    const minter = await getMinter(signal);
     const poToken = await minter.mintAsWebsafeString(videoId);
     const captionUrl = buildCaptionUrl(track.baseUrl, poToken);
-    const captionResponse = await fetch(captionUrl, { credentials: "include" });
-    const captionText = await captionResponse.text();
-    if (!captionResponse.ok || !captionText) {
-      throw new Error(`YouTube transcript returned HTTP ${captionResponse.status} with ${captionText.length} bytes`);
-    }
-    if (utf8ByteLength(captionText) > MAX_CAPTION_RESPONSE_BYTES) {
-      throw new Error("YouTube transcript response exceeded the safe size limit");
-    }
+    const captionResponse = await fetch(captionUrl, { credentials: "include", signal });
+    if (!captionResponse.ok) throw new Error(`YouTube transcript returned HTTP ${captionResponse.status}`);
+    const captionText = await readBoundedText(
+      captionResponse,
+      MAX_CAPTION_RESPONSE_BYTES,
+      "YouTube transcript response",
+    );
+    if (!captionText) throw new Error("YouTube transcript response was empty");
 
     const transcript = transcriptFromJson3(JSON.parse(captionText));
     if (!transcript) throw new Error("YouTube transcript contained no caption segments");
@@ -258,12 +266,12 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     return { transcript };
   }
 
-  function getMinter() {
+  function getMinter(signal) {
     if (minterPromise !== null && minterExpiresAt > 0 && Date.now() >= minterExpiresAt) {
       minterPromise = null;
     }
     if (minterPromise === null) {
-      minterPromise = createMinter().catch((error) => {
+      minterPromise = createMinter(signal).catch((error) => {
         minterPromise = null;
         minterExpiresAt = 0;
         throw error;
@@ -272,8 +280,11 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     return minterPromise;
   }
 
-  async function createMinter() {
-    const challenge = await getChallenge({ fetchFunction: fetch, requestKey: REQUEST_KEY });
+  async function createMinter(signal) {
+    const challenge = await getChallenge({
+      fetchFunction: (url, options) => fetch(url, { ...options, signal }),
+      requestKey: REQUEST_KEY,
+    });
     const interpreter = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
     if (!interpreter) throw new Error("YouTube BotGuard interpreter is unavailable");
 
@@ -293,6 +304,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
       method: "POST",
       headers: getHeaders(),
       body: JSON.stringify([REQUEST_KEY, botguardResponse]),
+      signal,
     });
     if (!integrityResponse.ok) {
       throw new Error(`YouTube BotGuard integrity request returned HTTP ${integrityResponse.status}`);
@@ -333,10 +345,52 @@ function utf8ByteLength(value) {
 }
 
 function isRetryableError(error) {
-  if (error instanceof TypeError) return true;
+  if (error instanceof TypeError || error?.name === "AbortError") return true;
   const message = error instanceof Error ? error.message : String(error);
   const status = Number(message.match(/HTTP (\d{3})/)?.[1]);
   return status === 408 || status === 429 || status >= 500;
+}
+
+async function readBoundedText(response, maxBytes, label) {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error(`${label} exceeded the safe size limit`);
+  }
+  if (!response.body?.getReader) throw new Error(`${label} cannot be read safely`);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error(`${label} exceeded the safe size limit`);
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+function withAbort(promise, signal) {
+  if (signal.aborted) return Promise.reject(new DOMException("Operation timed out", "AbortError"));
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("Operation timed out", "AbortError"));
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function buildCaptionUrl(baseUrl, poToken) {
