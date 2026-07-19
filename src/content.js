@@ -12,6 +12,7 @@
   const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
   const STATUS_BADGE_CLASS = "slopshield-status-badge";
   const CHANNELS_UPDATED = "SLOPSHIELD_CHANNELS_UPDATED";
+  const BACKEND_TRANSCRIPT_RECHECK_DELAYS_MS = [30_000, 60_000, 120_000, 240_000];
 
   let settings = { ...DEFAULT_SETTINGS };
   let scanTimer = null;
@@ -24,6 +25,8 @@
   const classificationByVideoId = new Map();
   const failedVideoIds = new Map();
   const viewportDeferredIds = new Set();
+  const backendTranscriptRechecks = new Map();
+  const backendTranscriptRetryCounts = new Map();
   const observedCards = new WeakSet();
   const viewportObserver = new IntersectionObserver(handleViewportChanges, { threshold: 0.01 });
 
@@ -70,6 +73,9 @@
     analysisTimer = null;
     analysisQueue.clear();
     pendingIds.clear();
+    for (const timer of backendTranscriptRechecks.values()) window.clearTimeout(timer);
+    backendTranscriptRechecks.clear();
+    backendTranscriptRetryCounts.clear();
     classificationByVideoId.clear();
     failedVideoIds.clear();
     viewportDeferredIds.clear();
@@ -164,7 +170,7 @@
         if (result?.status === "completed" && typeof result.isAi === "boolean") {
           saveClassification(video.videoId, result.isAi, result.classificationSource);
         } else if (result?.status === "missing" && result.needsTranscript === true) {
-          markFailed(video.videoId, "unavailable");
+          deferForBackendTranscript(video);
         } else if (result?.status === "failed" && result.classificationSource === "channel") {
           if (isVideoInViewport(video.videoId)) {
             analysisQueue.set(video.videoId, video);
@@ -232,6 +238,8 @@
   }
 
   function saveClassification(videoId, isAi, source) {
+    clearBackendTranscriptRecheck(videoId);
+    backendTranscriptRetryCounts.delete(videoId);
     viewportDeferredIds.delete(videoId);
     failedVideoIds.delete(videoId);
     const classification = { isAi, source: source === "channel" ? "channel" : "video" };
@@ -240,6 +248,8 @@
   }
 
   function markFailed(videoId, status = "check-failed") {
+    clearBackendTranscriptRecheck(videoId);
+    backendTranscriptRetryCounts.delete(videoId);
     viewportDeferredIds.delete(videoId);
     classificationByVideoId.delete(videoId);
     failedVideoIds.set(videoId, status);
@@ -247,6 +257,35 @@
       card.classList.remove(HIDDEN_CLASS);
       setCardStatus(card, status);
     }
+  }
+
+  function deferForBackendTranscript(video) {
+    const retryCount = backendTranscriptRetryCounts.get(video.videoId) ?? 0;
+    const delay = BACKEND_TRANSCRIPT_RECHECK_DELAYS_MS[retryCount];
+    failedVideoIds.set(video.videoId, "unavailable");
+    for (const card of cardsByVideoId.get(video.videoId) ?? []) {
+      card.classList.remove(HIDDEN_CLASS);
+      setCardStatus(card, "unavailable");
+    }
+    if (delay === undefined || backendTranscriptRechecks.has(video.videoId)) return;
+
+    backendTranscriptRetryCounts.set(video.videoId, retryCount + 1);
+    const requestGeneration = generation;
+    const timer = window.setTimeout(() => {
+      backendTranscriptRechecks.delete(video.videoId);
+      if (requestGeneration !== generation) return;
+      failedVideoIds.delete(video.videoId);
+      if (!settings.enabled || isShortsPage()) return;
+      analysisQueue.set(video.videoId, video);
+      scheduleAnalysis(0);
+    }, delay);
+    backendTranscriptRechecks.set(video.videoId, timer);
+  }
+
+  function clearBackendTranscriptRecheck(videoId) {
+    const timer = backendTranscriptRechecks.get(videoId);
+    if (timer !== undefined) window.clearTimeout(timer);
+    backendTranscriptRechecks.delete(videoId);
   }
 
   function readVideo(card) {

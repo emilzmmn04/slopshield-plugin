@@ -23,7 +23,7 @@ Each response entry is one of:
 
 - `completed`: apply the cached `is_ai` result immediately.
 - `queued` or `running`: leave visible and poll later. This may mean the video is waiting for its channel's evidence video.
-- `missing` with `needs_transcript: true`: leave visible as unavailable. The backend must obtain the YouTube-provided transcript before a later lookup can become `queued` or `completed`.
+- `missing` with `needs_transcript: true`: leave visible as unavailable while the backend obtains the YouTube-provided transcript. The client rechecks after 30, 60, 120, and 240 seconds, then stops automatically if the result is still missing.
 - `failed`: leave visible and stop retrying automatically.
 
 The client request schema intentionally has no transcript field. The server must derive the canonical video and channel identity and retrieve YouTube-provided captions itself. A benign primary result may verify the channel immediately. A positive channel verdict requires positive results from two different evidence videos.

@@ -37,7 +37,7 @@ The extension extracts each video's immutable `UC…` channel ID from YouTube re
 - `completed` with `is_ai: true`: hide the video card.
 - `completed` with `is_ai: false`: leave it visible.
 - `queued` or `running`: leave it visible and check again later.
-- `missing` with `needs_transcript: true`: leave the card visible as unavailable; the backend must retrieve the YouTube transcript.
+- `missing` with `needs_transcript: true`: leave the card visible as unavailable while the backend retrieves the YouTube transcript; recheck four times with bounded backoff.
 - `failed` or invalid: leave it visible.
 
 The main-world page helper only reads YouTube renderer objects to annotate cards with channel IDs. It has no network, transcript, token, dynamic-code, or session-data capability.
