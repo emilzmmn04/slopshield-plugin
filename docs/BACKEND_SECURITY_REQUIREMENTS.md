@@ -50,6 +50,8 @@ Run `npm run audit:api-security` against the deployed hostname. All required aut
 SLOPSHIELD_REQUIRE_HSTS=1 npm run audit:api-security
 ```
 
+If Cloudflare Access redirects protected routes to a hosted team login domain, set its exact hostname (for example, `team.cloudflareaccess.com`) with `SLOPSHIELD_ACCESS_HOSTNAME`. Same-origin `/cdn-cgi/access/` redirects need no override.
+
 Manual controls:
 
 - server-side YouTube video/channel resolution;

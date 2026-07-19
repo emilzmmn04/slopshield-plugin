@@ -77,3 +77,4 @@ npm run audit:api-security
 
 Set `SLOPSHIELD_API_BASE_URL` to test a staging deployment. The probe sends only invalid or empty requests and does not enqueue a real analysis.
 HSTS is skipped by default because enabling it prematurely can lock out broken HTTP routes. After the complete hostname is HTTPS-safe, set `SLOPSHIELD_REQUIRE_HSTS=1` to make a positive HSTS policy release-blocking.
+For protected routes that redirect to Cloudflare's hosted login page, set `SLOPSHIELD_ACCESS_HOSTNAME` to the exact team Access hostname; arbitrary redirect hosts are rejected.

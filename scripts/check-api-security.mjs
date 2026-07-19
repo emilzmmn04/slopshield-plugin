@@ -2,6 +2,7 @@ const DEFAULT_API_BASE = "https://slopshield-api.chkn.computer";
 const configuredBase = process.env.SLOPSHIELD_API_BASE_URL ?? DEFAULT_API_BASE;
 const baseUrl = new URL(configuredBase);
 const requireHsts = process.env.SLOPSHIELD_REQUIRE_HSTS === "1";
+const accessHostname = process.env.SLOPSHIELD_ACCESS_HOSTNAME?.toLowerCase() ?? null;
 const results = [];
 
 function check(name, passed, detail, skipped = false) {
@@ -80,26 +81,24 @@ if (healthResponse) {
   check("MIME sniffing is disabled", nosniff?.toLowerCase() === "nosniff", nosniff ?? "header missing");
 }
 
-if (healthBody && typeof healthBody === "object") {
-  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  const exactKeys = (value, allowed) => isRecord(value) &&
-    Object.keys(value).every((key) => allowed.includes(key)) &&
-    allowed.every((key) => Object.hasOwn(value, key));
-  const engine = isRecord(healthBody.engine) ? healthBody.engine : null;
-  const minimal =
-    exactKeys(healthBody, ["ok", "engine"]) &&
-    typeof healthBody.ok === "boolean" &&
-    exactKeys(engine, ["version", "reachable"]) &&
-    typeof engine.version === "string" &&
-    engine.version.length > 0 &&
-    engine.version.length <= 40 &&
-    typeof engine.reachable === "boolean";
-  check(
-    "Public health response is minimal",
-    minimal,
-    minimal ? "exact allowlisted schema" : "expected only { ok, engine: { version, reachable } }",
-  );
-}
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const exactKeys = (value, allowed) => isRecord(value) &&
+  Object.keys(value).every((key) => allowed.includes(key)) &&
+  allowed.every((key) => Object.hasOwn(value, key));
+const engine = isRecord(healthBody) && isRecord(healthBody.engine) ? healthBody.engine : null;
+const minimalHealth =
+  exactKeys(healthBody, ["ok", "engine"]) &&
+  typeof healthBody.ok === "boolean" &&
+  exactKeys(engine, ["version", "reachable"]) &&
+  typeof engine.version === "string" &&
+  engine.version.length > 0 &&
+  engine.version.length <= 40 &&
+  typeof engine.reachable === "boolean";
+check(
+  "Public health response is minimal",
+  minimalHealth,
+  minimalHealth ? "exact allowlisted schema" : "expected only { ok, engine: { version, reachable } }",
+);
 
 await run("Non-JSON analysis requests are rejected", async () => {
   const response = await request("/v1/analyses", {
@@ -135,8 +134,8 @@ for (const path of ["/docs", "/metrics", "/openapi.json", "/debug"]) {
     if ([302, 303].includes(response.status) && location) {
       const redirectUrl = new URL(location, baseUrl);
       accessRedirect = redirectUrl.protocol === "https:" && (
-        redirectUrl.hostname.endsWith(".cloudflareaccess.com") ||
-        redirectUrl.pathname.startsWith("/cdn-cgi/access/")
+        (redirectUrl.origin === baseUrl.origin && redirectUrl.pathname.startsWith("/cdn-cgi/access/")) ||
+        (accessHostname !== null && redirectUrl.hostname.toLowerCase() === accessHostname)
       );
     }
     check(
