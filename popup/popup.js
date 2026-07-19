@@ -14,6 +14,7 @@ const blockedCount = document.querySelector("#blockedCount");
 const statusDot = document.querySelector("#statusDot");
 const statusText = document.querySelector("#statusText");
 const latency = document.querySelector("#latency");
+let decisionPending = false;
 
 void initialize();
 
@@ -31,23 +32,40 @@ async function initialize() {
   });
 
   acceptConsent.addEventListener("click", async () => {
+    if (decisionPending) return;
+    decisionPending = true;
+    setDecisionButtonsDisabled(true);
     decisionNote.hidden = true;
-    settings.privacyConsentVersion = PRIVACY_NOTICE_VERSION;
-    settings.enabled = true;
-    await extensionApi.storage.sync.set({
-      enabled: true,
-      privacyConsentVersion: PRIVACY_NOTICE_VERSION,
-    });
-    renderConsentState(settings);
-    await Promise.all([refreshHealth(), refreshPageStats()]);
+    try {
+      await extensionApi.storage.sync.set({
+        enabled: true,
+        privacyConsentVersion: PRIVACY_NOTICE_VERSION,
+      });
+      settings.privacyConsentVersion = PRIVACY_NOTICE_VERSION;
+      settings.enabled = true;
+      renderConsentState(settings);
+      await Promise.all([refreshHealth(), refreshPageStats()]);
+    } finally {
+      decisionPending = false;
+      setDecisionButtonsDisabled(false);
+    }
   });
 
   declineConsent.addEventListener("click", async () => {
-    settings.enabled = false;
-    await extensionApi.storage.sync.set({ enabled: false, privacyConsentVersion: 0 });
-    enabledInput.checked = false;
-    decisionNote.hidden = false;
-    declineConsent.textContent = "Keep off";
+    if (decisionPending) return;
+    decisionPending = true;
+    setDecisionButtonsDisabled(true);
+    try {
+      await extensionApi.storage.sync.set({ enabled: false, privacyConsentVersion: 0 });
+      settings.enabled = false;
+      settings.privacyConsentVersion = 0;
+      renderConsentState(settings);
+      decisionNote.hidden = false;
+      declineConsent.textContent = "Keep off";
+    } finally {
+      decisionPending = false;
+      setDecisionButtonsDisabled(false);
+    }
   });
 
   if (settings.privacyConsentVersion === PRIVACY_NOTICE_VERSION) {
@@ -57,6 +75,11 @@ async function initialize() {
     latency.textContent = "off";
     renderCount(0);
   }
+}
+
+function setDecisionButtonsDisabled(disabled) {
+  acceptConsent.disabled = disabled;
+  declineConsent.disabled = disabled;
 }
 
 function renderConsentState(settings) {

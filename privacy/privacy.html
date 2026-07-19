@@ -60,12 +60,24 @@
         </p>
       </section>
 
+      <section class="warning">
+        <h2>Page-helper limitation</h2>
+        <p>
+          This branch enforces consent at the isolated extension and API boundary. Its legacy caption helper shares the
+          YouTube page's JavaScript environment, where page code can imitate activation messages. The helper cannot
+          bypass the background API consent check, but the page-local lifecycle is not an authentication boundary.
+          Public builds must also merge <code>codex/security-remove-remote-runtime</code>, which removes caption,
+          token, network, and dynamic-code handling from the page helper.
+        </p>
+      </section>
+
       <section>
         <h2>Your control</h2>
         <p>
-          Choosing “Not now” keeps SlopShield off. After consenting, the popup switch disconnects scanning and aborts
-          active API submissions. A YouTube caption request already in progress may finish locally, but its result is
-          discarded. Uninstalling clears extension settings, but it does not delete data already held by
+          Choosing “Not now” keeps API submission off. After consenting, the popup switch disconnects the isolated
+          scanner and aborts active API submissions. A YouTube caption request already in progress may finish locally,
+          but its result is discarded. The page-helper limitation above remains until the remote-runtime-removal branch
+          is merged. Uninstalling clears extension settings, but it does not delete data already held by
           the API; the backend team must provide that deletion route before public release.
         </p>
       </section>
