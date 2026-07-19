@@ -1,6 +1,6 @@
 # SlopShield API contract used by the extension
 
-The extension talks directly to [`slopshield-api`](https://github.com/chknlittle/slopshield-api) in two phases.
+The extension talks directly to [`slopshield-api`](https://github.com/chknlittle/slopshield-api) to look up video classifications. Transcript retrieval is backend-only.
 
 ## 1. Look up visible videos
 
@@ -23,32 +23,10 @@ Each response entry is one of:
 
 - `completed`: apply the cached `is_ai` result immediately.
 - `queued` or `running`: leave visible and poll later. This may mean the video is waiting for its channel's evidence video.
-- `missing` with `needs_transcript: true`: fetch captions in the browser. The API returns this only for a channel's selected primary or confirmation evidence video.
+- `missing` with `needs_transcript: true`: leave visible as unavailable. The backend must obtain the YouTube-provided transcript before a later lookup can become `queued` or `completed`.
 - `failed`: leave visible and stop retrying automatically.
 
-If the API has a stored transcript but no score for the active engine version, it queues analysis itself and returns `queued`; the browser does not fetch the transcript again.
-
-## 2. Submit browser-fetched transcripts
-
-For missing videos, Firefox obtains the transcript through the user's YouTube session and submits:
-
-```http
-POST /v1/analyses
-Content-Type: application/json
-
-{
-  "videos": [
-    {
-      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-      "channel_id": "UCxxxxxxxxxxxxxxxxxxxxxx",
-      "evidence_candidate": false,
-      "transcript": "[0.00 -> 3.20] Timestamped caption text"
-    }
-  ]
-}
-```
-
-The API persists the transcript and returns `queued`. Subsequent polls omit the transcript. `evidence_candidate` is true only when a card is in the viewport; once the API has claimed an evidence video, its transcript submission is accepted regardless of that flag. A benign primary result verifies the channel immediately. A positive channel verdict requires positive results from two different evidence videos.
+The client request schema intentionally has no transcript field. The server must derive the canonical video and channel identity and retrieve YouTube-provided captions itself. A benign primary result may verify the channel immediately. A positive channel verdict requires positive results from two different evidence videos.
 
 A response entry has this shape:
 

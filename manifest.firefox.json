@@ -47,7 +47,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
-        "src/webpo-page.js"
+        "src/channel-page.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"

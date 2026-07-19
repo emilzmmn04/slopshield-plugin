@@ -40,7 +40,6 @@ async function analyzeVideos(videos) {
         url: video.url,
         channel_id: video.channelId,
         evidence_candidate: video.evidenceCandidate === true,
-        ...(typeof video.transcript === "string" ? { transcript: video.transcript } : {}),
       })),
     }),
   });
