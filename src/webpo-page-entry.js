@@ -231,7 +231,10 @@ if (!globalThis.__slopShieldTranscriptBridge) {
       headers: { accept: "text/html" },
       signal,
     });
-    if (!watchResponse.ok) throw new Error(`YouTube watch page returned HTTP ${watchResponse.status}`);
+    if (!watchResponse.ok) {
+      await cancelResponseBody(watchResponse);
+      throw new Error(`YouTube watch page returned HTTP ${watchResponse.status}`);
+    }
 
     const html = await readBoundedText(watchResponse, MAX_WATCH_RESPONSE_BYTES, "YouTube watch page");
     const player = extractAssignedJson(html, "ytInitialPlayerResponse");
@@ -249,7 +252,10 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     const poToken = await minter.mintAsWebsafeString(videoId);
     const captionUrl = buildCaptionUrl(track.baseUrl, poToken);
     const captionResponse = await fetch(captionUrl, { credentials: "include", signal });
-    if (!captionResponse.ok) throw new Error(`YouTube transcript returned HTTP ${captionResponse.status}`);
+    if (!captionResponse.ok) {
+      await cancelResponseBody(captionResponse);
+      throw new Error(`YouTube transcript returned HTTP ${captionResponse.status}`);
+    }
     const captionText = await readBoundedText(
       captionResponse,
       MAX_CAPTION_RESPONSE_BYTES,
@@ -282,7 +288,11 @@ if (!globalThis.__slopShieldTranscriptBridge) {
 
   async function createMinter(signal) {
     const challenge = await getChallenge({
-      fetchFunction: (url, options) => fetch(url, { ...options, signal }),
+      fetchFunction: async (url, options) => {
+        const response = await fetch(url, { ...options, signal });
+        if (!response.ok) await cancelResponseBody(response);
+        return response;
+      },
       requestKey: REQUEST_KEY,
     });
     const interpreter = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
@@ -307,6 +317,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
       signal,
     });
     if (!integrityResponse.ok) {
+      await cancelResponseBody(integrityResponse);
       throw new Error(`YouTube BotGuard integrity request returned HTTP ${integrityResponse.status}`);
     }
 
@@ -354,6 +365,7 @@ function isRetryableError(error) {
 async function readBoundedText(response, maxBytes, label) {
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await cancelResponseBody(response);
     throw new Error(`${label} exceeded the safe size limit`);
   }
   if (!response.body?.getReader) throw new Error(`${label} cannot be read safely`);
@@ -373,6 +385,14 @@ async function readBoundedText(response, maxBytes, label) {
     text += decoder.decode(value, { stream: true });
   }
   return text + decoder.decode();
+}
+
+async function cancelResponseBody(response) {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // The body may already be locked or aborted; either state stops this reader.
+  }
 }
 
 function withAbort(promise, signal) {

@@ -249,6 +249,7 @@
 
       removePageNotice();
     } catch (error) {
+      if (requestGeneration !== generation) return;
       showPageNotice("SlopShield cannot reach its API");
       if (error?.retryable === false) {
         for (const video of batch) markFailed(video.videoId, "check-failed");
