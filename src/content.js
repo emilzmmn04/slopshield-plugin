@@ -15,6 +15,8 @@
   const TRANSCRIPT_REQUEST = "SLOPSHIELD_TRANSCRIPT_REQUEST";
   const TRANSCRIPT_RESPONSE = "SLOPSHIELD_TRANSCRIPT_RESPONSE";
   const CHANNELS_UPDATED = "SLOPSHIELD_CHANNELS_UPDATED";
+  const PRIVACY_STATE = "SLOPSHIELD_PRIVACY_STATE";
+  const MAX_TRANSCRIPT_CHARACTERS = 512 * 1024;
   const TRANSCRIPT_CONCURRENCY = 1;
   const TRANSCRIPT_MIN_INTERVAL_MS = 1_000;
   const TRANSCRIPT_BACKOFF_BASE_MS = 30_000;
@@ -24,6 +26,7 @@
   let scanTimer = null;
   let analysisTimer = null;
   let transcriptTimer = null;
+  let pageObserver = null;
   let generation = 0;
   let transcriptInFlight = 0;
   let transcriptNextStartAt = 0;
@@ -49,6 +52,8 @@
 
   async function initialize() {
     settings = await extensionApi.storage.sync.get(DEFAULT_SETTINGS);
+    setPageBridgeActive(isProtectionActive());
+    setScannerActive(isProtectionActive());
 
     extensionApi.storage.onChanged.addListener((changes, areaName) => {
       if (areaName !== "sync" || (!changes.enabled && !changes.privacyConsentVersion)) return;
@@ -56,6 +61,8 @@
       if (changes.privacyConsentVersion) {
         settings.privacyConsentVersion = Number(changes.privacyConsentVersion.newValue) || 0;
       }
+      setPageBridgeActive(isProtectionActive());
+      setScannerActive(isProtectionActive());
 
       if (!isProtectionActive() || isShortsPage()) {
         suspendWork();
@@ -71,9 +78,6 @@
     });
 
     document.addEventListener("yt-navigate-finish", resetForNavigation);
-    new MutationObserver(() => scheduleScan())
-      .observe(document.documentElement, { childList: true, subtree: true });
-
     extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message?.type !== "GET_PAGE_STATS") return false;
       sendResponse(getPageStats());
@@ -398,6 +402,7 @@
       }, 30_000);
 
       transcriptRequests.set(requestId, {
+        videoId,
         resolve: (result) => {
           window.clearTimeout(timeout);
           resolve(result);
@@ -407,28 +412,47 @@
           reject(error);
         },
       });
-      window.postMessage({ type: TRANSCRIPT_REQUEST, requestId, videoId }, "*");
+      window.postMessage({ type: TRANSCRIPT_REQUEST, requestId, videoId }, location.origin);
     });
   }
 
   function receivePageMessage(event) {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== location.origin) return;
     if (event.data?.type === CHANNELS_UPDATED) {
       scheduleScan(0);
       return;
     }
     if (event.data?.type !== TRANSCRIPT_RESPONSE) return;
     const pending = transcriptRequests.get(event.data.requestId);
-    if (!pending) return;
+    if (!pending || event.data.videoId !== pending.videoId) return;
     transcriptRequests.delete(event.data.requestId);
 
-    if (event.data.ok) {
+    if (
+      event.data.ok &&
+      typeof event.data.transcript === "string" &&
+      event.data.transcript.length <= MAX_TRANSCRIPT_CHARACTERS
+    ) {
       pending.resolve(event.data);
     } else {
       const error = new Error(event.data.error || "YouTube transcript request failed");
       error.retryable = event.data.retryable !== false;
       pending.reject(error);
     }
+  }
+
+  function setPageBridgeActive(active) {
+    window.postMessage({ type: PRIVACY_STATE, active: active === true }, location.origin);
+  }
+
+  function setScannerActive(active) {
+    if (!active) {
+      pageObserver?.disconnect();
+      pageObserver = null;
+      return;
+    }
+    if (pageObserver) return;
+    pageObserver = new MutationObserver(() => scheduleScan());
+    pageObserver.observe(document.documentElement, { childList: true, subtree: true });
   }
 
   function saveClassification(videoId, isAi, source) {

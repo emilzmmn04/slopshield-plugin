@@ -7,6 +7,7 @@ const consentPanel = document.querySelector("#consentPanel");
 const consentSummary = document.querySelector("#consentSummary");
 const acceptConsent = document.querySelector("#acceptConsent");
 const declineConsent = document.querySelector("#declineConsent");
+const decisionNote = document.querySelector("#decisionNote");
 const statusPanel = document.querySelector("#statusPanel");
 const counterPanel = document.querySelector("#counterPanel");
 const blockedCount = document.querySelector("#blockedCount");
@@ -30,6 +31,7 @@ async function initialize() {
   });
 
   acceptConsent.addEventListener("click", async () => {
+    decisionNote.hidden = true;
     settings.privacyConsentVersion = PRIVACY_NOTICE_VERSION;
     settings.enabled = true;
     await extensionApi.storage.sync.set({
@@ -44,9 +46,8 @@ async function initialize() {
     settings.enabled = false;
     await extensionApi.storage.sync.set({ enabled: false, privacyConsentVersion: 0 });
     enabledInput.checked = false;
-    statusDot.className = "status-dot";
-    statusText.textContent = "SlopShield stays off";
-    latency.textContent = "—";
+    decisionNote.hidden = false;
+    declineConsent.textContent = "Keep off";
   });
 
   if (settings.privacyConsentVersion === PRIVACY_NOTICE_VERSION) {

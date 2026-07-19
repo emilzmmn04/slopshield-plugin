@@ -31,7 +31,7 @@ Firefox removes temporary add-ons when the browser closes. Everyday installation
 
 The popup reports API/engine health and the number of AI videos hidden on the current page.
 
-SlopShield starts **off**. The first popup explains exactly which YouTube data leaves the browser and requires an explicit choice before scanning begins. The transcript is obtained automatically from the selected video's YouTube-provided captions; users never type or upload transcript text. Choosing “Not now” keeps all scanning and API submission disabled.
+SlopShield starts **off**. The first popup explains exactly which YouTube data leaves the browser and requires an explicit choice before scanning begins. A caption payload is obtained automatically through the selected video's YouTube page; users never type or upload transcript text. Page-supplied evidence remains untrusted until the backend independently verifies it. Choosing “Not now” keeps scanning and API submission disabled.
 
 ## Behavior
 

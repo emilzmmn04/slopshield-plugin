@@ -18,8 +18,8 @@
 
       <section class="lead">
         <p>
-          SlopShield is off until you accept its data use. It automatically obtains captions supplied by YouTube;
-          there is no form for users to type or upload a transcript.
+          SlopShield is off until you accept its data use. It automatically requests captions through the current
+          YouTube page; there is no form for users to type or upload a transcript.
         </p>
       </section>
 
@@ -27,7 +27,7 @@
         <h2>What leaves your browser</h2>
         <ul>
           <li>Video URLs and immutable YouTube channel IDs visible on supported YouTube pages.</li>
-          <li>YouTube-provided captions only when the SlopShield API requests evidence for that video.</li>
+          <li>A caption payload automatically obtained through the YouTube page when the API requests evidence.</li>
           <li>Your network IP is necessarily visible to Cloudflare and the API server.</li>
         </ul>
       </section>
@@ -45,7 +45,9 @@
         <h2>Why the API receives it</h2>
         <p>
           The API uses video/channel identity to reuse existing classifications. If no classification exists, a
-          YouTube-provided transcript can be stored as model evidence and used to calculate a video or channel verdict.
+          transcript can be stored as model evidence and used to calculate a video or channel verdict. Code running
+          on the YouTube page can alter page-supplied values, so the backend must independently verify the video,
+          channel, and transcript before using them for any shared verdict.
         </p>
       </section>
 
@@ -61,8 +63,9 @@
       <section>
         <h2>Your control</h2>
         <p>
-          Choosing “Not now” keeps SlopShield off. After consenting, the popup switch stops new scanning and
-          transmission immediately. Uninstalling clears extension settings, but it does not delete data already held by
+          Choosing “Not now” keeps SlopShield off. After consenting, the popup switch disconnects scanning and aborts
+          active API submissions. A YouTube caption request already in progress may finish locally, but its result is
+          discarded. Uninstalling clears extension settings, but it does not delete data already held by
           the API; the backend team must provide that deletion route before public release.
         </p>
       </section>

@@ -5,6 +5,7 @@ import { WebPoMinter } from "bgutils-js/webpo";
 const REQUEST_TYPE = "SLOPSHIELD_TRANSCRIPT_REQUEST";
 const RESPONSE_TYPE = "SLOPSHIELD_TRANSCRIPT_RESPONSE";
 const CHANNELS_UPDATED_TYPE = "SLOPSHIELD_CHANNELS_UPDATED";
+const PRIVACY_STATE_TYPE = "SLOPSHIELD_PRIVACY_STATE";
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const CARD_SELECTOR = [
   "ytd-rich-item-renderer",
@@ -21,41 +22,66 @@ if (!globalThis.__slopShieldTranscriptBridge) {
   let minterPromise = null;
   let minterExpiresAt = 0;
   let channelScanTimer = null;
+  let channelObserver = null;
+  let bridgeActive = false;
 
-  startChannelAnnotations();
   window.addEventListener("message", (event) => {
-    if (event.source !== window || event.data?.type !== REQUEST_TYPE) return;
+    if (event.source !== window || event.origin !== location.origin) return;
+    if (event.data?.type === PRIVACY_STATE_TYPE) {
+      setBridgeActive(event.data.active === true);
+      return;
+    }
+    if (!bridgeActive || event.data?.type !== REQUEST_TYPE) return;
 
     const { requestId, videoId } = event.data;
     if (typeof requestId !== "string" || !VIDEO_ID.test(videoId)) return;
 
     void fetchTranscript(videoId)
       .then((result) => {
-        window.postMessage({ type: RESPONSE_TYPE, requestId, ok: true, ...result }, "*");
+        if (!bridgeActive) return;
+        window.postMessage({ type: RESPONSE_TYPE, requestId, videoId, ok: true, ...result }, location.origin);
       })
       .catch((error) => {
+        if (!bridgeActive) return;
         window.postMessage({
           type: RESPONSE_TYPE,
           requestId,
+          videoId,
           ok: false,
           error: error instanceof Error ? error.message : String(error),
           retryable: isRetryableError(error),
-        }, "*");
+        }, location.origin);
       });
   });
 
+  function setBridgeActive(active) {
+    if (active === bridgeActive) return;
+    bridgeActive = active;
+    if (active) startChannelAnnotations();
+    else stopChannelAnnotations();
+  }
+
   function startChannelAnnotations() {
-    const start = () => {
-      new MutationObserver(scheduleChannelScan)
-        .observe(document.documentElement, { childList: true, subtree: true });
-      scheduleChannelScan();
-    };
-    if (document.documentElement) start();
-    else document.addEventListener("DOMContentLoaded", start, { once: true });
+    if (!bridgeActive || channelObserver) return;
+    if (!document.documentElement) {
+      document.addEventListener("DOMContentLoaded", startChannelAnnotations, { once: true });
+      return;
+    }
+    channelObserver = new MutationObserver(scheduleChannelScan);
+    channelObserver.observe(document.documentElement, { childList: true, subtree: true });
+    scheduleChannelScan();
+  }
+
+  function stopChannelAnnotations() {
+    document.removeEventListener("DOMContentLoaded", startChannelAnnotations);
+    channelObserver?.disconnect();
+    channelObserver = null;
+    window.clearTimeout(channelScanTimer);
+    channelScanTimer = null;
   }
 
   function scheduleChannelScan() {
-    if (channelScanTimer !== null) return;
+    if (!bridgeActive || channelScanTimer !== null) return;
     channelScanTimer = window.setTimeout(() => {
       channelScanTimer = null;
       annotateChannelIds();
@@ -63,6 +89,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
   }
 
   function annotateChannelIds() {
+    if (!bridgeActive) return;
     let changed = false;
     for (const card of document.querySelectorAll(CARD_SELECTOR)) {
       const videoId = videoIdFromCard(card);
@@ -91,7 +118,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
         changed = true;
       }
     }
-    if (changed) window.postMessage({ type: CHANNELS_UPDATED_TYPE }, "*");
+    if (changed) window.postMessage({ type: CHANNELS_UPDATED_TYPE }, location.origin);
   }
 
   function resolveWatchRecommendation(card, videoId) {
