@@ -66,3 +66,13 @@ popup/                   On/off switch, health, and hidden count
 The API URL is `https://slopshield-api.chkn.computer`, defined in `src/background.js`. The origin must also appear under `host_permissions` in both browser manifests.
 
 See [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) for the API fields used by the extension.
+
+## Backend security gate
+
+The backend source is not part of this repository. Before a public release, its owner must implement the controls in [`docs/BACKEND_SECURITY_REQUIREMENTS.md`](docs/BACKEND_SECURITY_REQUIREMENTS.md), then run the non-mutating deployment probe:
+
+```bash
+npm run audit:api-security
+```
+
+Set `SLOPSHIELD_API_BASE_URL` to test a staging deployment. The probe sends only invalid or empty requests and does not enqueue a real analysis.

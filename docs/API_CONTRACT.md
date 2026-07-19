@@ -71,6 +71,10 @@ A response entry has this shape:
 
 Only a completed `is_ai: true` entry hides a card. `classification_source` distinguishes a direct `video` result from a `channel`-inherited result. Inferred results always identify the directly analyzed `evidence_video_id`. All failures remain visible.
 
+## Trust boundary
+
+The public extension is not an authenticated authority. The API must independently resolve the canonical video-to-channel relationship and obtain YouTube-provided captions. It must not allow a client-supplied channel ID or transcript to poison shared video or channel results. Request limits, rate limits, queue budgets, retention, and Cloudflare tunnel controls are specified in [`BACKEND_SECURITY_REQUIREMENTS.md`](BACKEND_SECURITY_REQUIREMENTS.md).
+
 ## Health
 
 ```http

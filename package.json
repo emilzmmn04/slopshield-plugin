@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "audit:api-security": "node scripts/check-api-security.mjs",
     "build:webpo": "node scripts/build-webpo.mjs",
     "build:firefox": "node scripts/build-firefox.mjs"
   },
