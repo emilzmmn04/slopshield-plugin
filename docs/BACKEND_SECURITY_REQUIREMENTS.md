@@ -18,7 +18,7 @@ This repository contains only the browser extension. These controls must be impl
 
 The extension is public code, so a bundled API secret would not authenticate it. Protect the anonymous endpoint with layered limits instead:
 
-- Cloudflare rate limits by source IP and a privacy-preserving installation identifier.
+- Cloudflare rate limits by source IP, route, request cost, and edge risk signals. A client-generated installation ID is forgeable and must not be an authentication or standalone quota boundary.
 - Separate lookup and transcript/model-work quotas. Cache hits should be cheap; cache misses must have a much lower budget.
 - Global queue depth, per-channel serialization, bounded worker concurrency, request timeouts, model timeouts, and circuit breakers.
 - Idempotency and deduplication by canonical video ID plus engine version.
@@ -44,7 +44,13 @@ The extension is public code, so a bundled API secret would not authenticate it.
 
 ## Acceptance criteria
 
-Run `npm run audit:api-security` against the deployed hostname. All automated checks must pass, then manually verify the controls that an external probe cannot prove:
+Run `npm run audit:api-security` against the deployed hostname. All required automated checks must pass, then manually verify the controls that an external probe cannot prove. After confirming that every route and relevant subdomain is HTTPS-safe, enable HSTS and rerun with `SLOPSHIELD_REQUIRE_HSTS=1`:
+
+```bash
+SLOPSHIELD_REQUIRE_HSTS=1 npm run audit:api-security
+```
+
+Manual controls:
 
 - server-side YouTube video/channel resolution;
 - backend-only transcript retrieval and transcript limits;

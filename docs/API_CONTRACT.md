@@ -28,9 +28,9 @@ Each response entry is one of:
 
 If the API has a stored transcript but no score for the active engine version, it queues analysis itself and returns `queued`; the browser does not fetch the transcript again.
 
-## 2. Submit browser-fetched transcripts
+## 2. Legacy browser transcript submission — prohibited for public release
 
-For missing videos, Firefox obtains the transcript through the user's YouTube session and submits:
+The current extension implementation can submit a transcript obtained through the user's YouTube page:
 
 ```http
 POST /v1/analyses
@@ -48,7 +48,9 @@ Content-Type: application/json
 }
 ```
 
-The API persists the transcript and returns `queued`. Subsequent polls omit the transcript. `evidence_candidate` is true only when a card is in the viewport; once the API has claimed an evidence video, its transcript submission is accepted regardless of that flag. A benign primary result verifies the channel immediately. A positive channel verdict requires positive results from two different evidence videos.
+This legacy request shape documents current compatibility only. It is not an approved trust model: page-world code can forge the transcript and the client-supplied channel association. Before public release, the backend must retrieve captions itself, independently resolve the video-to-channel relationship, and return `queued` or `running` while that work proceeds. The extension must then stop sending the `transcript` field; `codex/security-remove-remote-runtime` implements that client migration.
+
+The backend security gate in [`BACKEND_SECURITY_REQUIREMENTS.md`](BACKEND_SECURITY_REQUIREMENTS.md) is authoritative over this legacy section. A benign primary result may verify the channel immediately. A positive channel verdict requires positive results from two independently retrieved evidence videos.
 
 A response entry has this shape:
 

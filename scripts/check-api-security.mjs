@@ -1,10 +1,11 @@
 const DEFAULT_API_BASE = "https://slopshield-api.chkn.computer";
 const configuredBase = process.env.SLOPSHIELD_API_BASE_URL ?? DEFAULT_API_BASE;
 const baseUrl = new URL(configuredBase);
+const requireHsts = process.env.SLOPSHIELD_REQUIRE_HSTS === "1";
 const results = [];
 
-function check(name, passed, detail) {
-  results.push({ name, passed, detail });
+function check(name, passed, detail, skipped = false) {
+  results.push({ name, passed, detail, skipped });
 }
 
 async function request(path, init = {}) {
@@ -32,7 +33,11 @@ await run("HTTP redirects permanently to HTTPS", async () => {
     signal: AbortSignal.timeout(10_000),
   });
   const location = response.headers.get("location");
-  const validLocation = location && new URL(location, insecureUrl).protocol === "https:";
+  const redirectUrl = location ? new URL(location, insecureUrl) : null;
+  const validLocation = redirectUrl &&
+    redirectUrl.protocol === "https:" &&
+    redirectUrl.host === baseUrl.host &&
+    redirectUrl.pathname === "/health";
   check(
     "HTTP redirects permanently to HTTPS",
     [301, 308].includes(response.status) && validLocation,
@@ -60,26 +65,39 @@ await run("Public health response is available", async () => {
 
 if (healthResponse) {
   const hsts = healthResponse.headers.get("strict-transport-security");
-  check("HSTS is enabled", typeof hsts === "string" && /max-age=\d+/i.test(hsts), hsts ?? "header missing");
+  if (requireHsts) {
+    const maxAge = Number(hsts?.match(/(?:^|;)\s*max-age=(\d+)/i)?.[1]);
+    check("HSTS is enabled", Number.isFinite(maxAge) && maxAge > 0, hsts ?? "header missing");
+  } else {
+    check(
+      "HSTS is enabled",
+      true,
+      "not required; set SLOPSHIELD_REQUIRE_HSTS=1 after confirming HTTPS safety",
+      true,
+    );
+  }
   const nosniff = healthResponse.headers.get("x-content-type-options");
   check("MIME sniffing is disabled", nosniff?.toLowerCase() === "nosniff", nosniff ?? "header missing");
 }
 
 if (healthBody && typeof healthBody === "object") {
-  const engine = healthBody.engine && typeof healthBody.engine === "object" ? healthBody.engine : {};
-  const leakedFields = [
-    "engine.url",
-    "engine.http_status",
-    "worker",
-    "queue",
-  ].filter((field) => {
-    const [parent, child] = field.split(".");
-    return child ? Object.hasOwn(healthBody[parent] ?? {}, child) : Object.hasOwn(healthBody, parent);
-  });
+  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const exactKeys = (value, allowed) => isRecord(value) &&
+    Object.keys(value).every((key) => allowed.includes(key)) &&
+    allowed.every((key) => Object.hasOwn(value, key));
+  const engine = isRecord(healthBody.engine) ? healthBody.engine : null;
+  const minimal =
+    exactKeys(healthBody, ["ok", "engine"]) &&
+    typeof healthBody.ok === "boolean" &&
+    exactKeys(engine, ["version", "reachable"]) &&
+    typeof engine.version === "string" &&
+    engine.version.length > 0 &&
+    engine.version.length <= 40 &&
+    typeof engine.reachable === "boolean";
   check(
     "Public health response is minimal",
-    leakedFields.length === 0,
-    leakedFields.length === 0 ? "no operational internals exposed" : `exposes ${leakedFields.join(", ")}`,
+    minimal,
+    minimal ? "exact allowlisted schema" : "expected only { ok, engine: { version, reachable } }",
   );
 }
 
@@ -93,7 +111,14 @@ await run("Non-JSON analysis requests are rejected", async () => {
 });
 
 await run("Untrusted origins do not receive CORS access", async () => {
-  const response = await request("/health", { headers: { Origin: "https://attacker.invalid" } });
+  const response = await request("/v1/analyses", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://attacker.invalid",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type",
+    },
+  });
   const allowOrigin = response.headers.get("access-control-allow-origin");
   check(
     "Untrusted origins do not receive CORS access",
@@ -105,15 +130,29 @@ await run("Untrusted origins do not receive CORS access", async () => {
 for (const path of ["/docs", "/metrics", "/openapi.json", "/debug"]) {
   await run(`Sensitive route ${path} is not public`, async () => {
     const response = await request(path);
-    check(`Sensitive route ${path} is not public`, [401, 403, 404].includes(response.status), `HTTP ${response.status}`);
+    const location = response.headers.get("location");
+    let accessRedirect = false;
+    if ([302, 303].includes(response.status) && location) {
+      const redirectUrl = new URL(location, baseUrl);
+      accessRedirect = redirectUrl.protocol === "https:" && (
+        redirectUrl.hostname.endsWith(".cloudflareaccess.com") ||
+        redirectUrl.pathname.startsWith("/cdn-cgi/access/")
+      );
+    }
+    check(
+      `Sensitive route ${path} is not public`,
+      [401, 403, 404].includes(response.status) || accessRedirect,
+      `HTTP ${response.status}${location ? ` -> ${location}` : ""}`,
+    );
   });
 }
 
 for (const result of results) {
-  const marker = result.passed ? "PASS" : "FAIL";
+  const marker = result.skipped ? "SKIP" : result.passed ? "PASS" : "FAIL";
   console.log(`${marker.padEnd(4)}  ${result.name} — ${result.detail}`);
 }
 
 const failed = results.filter((result) => !result.passed);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed.`);
+const skipped = results.filter((result) => result.skipped).length;
+console.log(`\n${results.length - failed.length - skipped}/${results.length - skipped} required checks passed; ${skipped} skipped.`);
 if (failed.length > 0) process.exitCode = 1;
