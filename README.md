@@ -65,4 +65,18 @@ popup/                   On/off switch, health, and hidden count
 
 The API URL is `https://slopshield-api.chkn.computer`, defined in `src/background.js`. The origin must also appear under `host_permissions` in both browser manifests.
 
+## Security boundaries
+
+YouTube page data and content-script messages are treated as untrusted. Before the service worker contacts the API it verifies the top-frame YouTube sender, canonicalizes each video URL from a validated 11-character ID, validates immutable channel IDs, limits batches to 50, and caps transcripts at 512 KiB. API results are matched back to requests by `video_id`, never by array position.
+
+Network calls time out after 15 seconds. Temporary errors use bounded exponential backoff with jitter and respect `Retry-After`; permanent client errors are not retried. The page-world transcript bridge uses the exact YouTube origin, binds responses to both request and video IDs, validates response shapes, and applies strict payload/concurrency limits. Because page-world data can never be fully trusted, the backend must still independently validate all evidence before it changes shared classifications.
+
+Run the local checks with:
+
+```bash
+npm test
+npm run build:webpo
+npm run build:firefox
+```
+
 See [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) for the API fields used by the extension.

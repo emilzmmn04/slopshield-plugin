@@ -15,33 +15,56 @@ const CARD_SELECTOR = [
 ].join(",");
 const REQUEST_KEY = "O43z0dpjhgX20SCx4KAo";
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_ACTIVE_TRANSCRIPT_REQUESTS = 2;
+const MAX_CAPTION_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
 if (!globalThis.__slopShieldTranscriptBridge) {
   globalThis.__slopShieldTranscriptBridge = true;
   let minterPromise = null;
   let minterExpiresAt = 0;
   let channelScanTimer = null;
+  const activeTranscriptRequests = new Set();
 
   startChannelAnnotations();
   window.addEventListener("message", (event) => {
-    if (event.source !== window || event.data?.type !== REQUEST_TYPE) return;
+    if (
+      event.source !== window ||
+      event.origin !== location.origin ||
+      !isPlainRecord(event.data) ||
+      event.data.type !== REQUEST_TYPE
+    ) return;
 
     const { requestId, videoId } = event.data;
-    if (typeof requestId !== "string" || !VIDEO_ID.test(videoId)) return;
+    if (!REQUEST_ID.test(requestId ?? "") || !VIDEO_ID.test(videoId)) return;
+    if (activeTranscriptRequests.has(requestId)) return;
+    if (activeTranscriptRequests.size >= MAX_ACTIVE_TRANSCRIPT_REQUESTS) {
+      postTranscriptResponse({
+        requestId,
+        videoId,
+        ok: false,
+        error: "YouTube transcript bridge is busy",
+        retryable: true,
+      });
+      return;
+    }
 
+    activeTranscriptRequests.add(requestId);
     void fetchTranscript(videoId)
       .then((result) => {
-        window.postMessage({ type: RESPONSE_TYPE, requestId, ok: true, ...result }, "*");
+        postTranscriptResponse({ requestId, videoId, ok: true, ...result });
       })
       .catch((error) => {
-        window.postMessage({
-          type: RESPONSE_TYPE,
+        postTranscriptResponse({
           requestId,
+          videoId,
           ok: false,
           error: error instanceof Error ? error.message : String(error),
           retryable: isRetryableError(error),
-        }, "*");
-      });
+        });
+      })
+      .finally(() => activeTranscriptRequests.delete(requestId));
   });
 
   function startChannelAnnotations() {
@@ -91,7 +114,7 @@ if (!globalThis.__slopShieldTranscriptBridge) {
         changed = true;
       }
     }
-    if (changed) window.postMessage({ type: CHANNELS_UPDATED_TYPE }, "*");
+    if (changed) window.postMessage({ type: CHANNELS_UPDATED_TYPE }, location.origin);
   }
 
   function resolveWatchRecommendation(card, videoId) {
@@ -222,9 +245,15 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     if (!captionResponse.ok || !captionText) {
       throw new Error(`YouTube transcript returned HTTP ${captionResponse.status} with ${captionText.length} bytes`);
     }
+    if (utf8ByteLength(captionText) > MAX_CAPTION_RESPONSE_BYTES) {
+      throw new Error("YouTube transcript response exceeded the safe size limit");
+    }
 
     const transcript = transcriptFromJson3(JSON.parse(captionText));
     if (!transcript) throw new Error("YouTube transcript contained no caption segments");
+    if (utf8ByteLength(transcript) > MAX_TRANSCRIPT_BYTES) {
+      throw new Error("YouTube transcript exceeded the safe size limit");
+    }
 
     return { transcript };
   }
@@ -289,6 +318,18 @@ if (!globalThis.__slopShieldTranscriptBridge) {
     }
     return globalThis.__slopShieldTrustedTypesPolicy;
   }
+}
+
+function postTranscriptResponse(message) {
+  window.postMessage({ type: RESPONSE_TYPE, ...message }, location.origin);
+}
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function utf8ByteLength(value) {
+  return new TextEncoder().encode(value).byteLength;
 }
 
 function isRetryableError(error) {

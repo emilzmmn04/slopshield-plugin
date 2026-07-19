@@ -9,7 +9,9 @@
     "yt-lockup-view-model",
   ].join(",");
   const HIDDEN_CLASS = "slopshield-hidden";
+  const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
   const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+  const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const STATUS_BADGE_CLASS = "slopshield-status-badge";
   const TRANSCRIPT_REQUEST = "SLOPSHIELD_TRANSCRIPT_REQUEST";
   const TRANSCRIPT_RESPONSE = "SLOPSHIELD_TRANSCRIPT_RESPONSE";
@@ -18,6 +20,9 @@
   const TRANSCRIPT_MIN_INTERVAL_MS = 1_000;
   const TRANSCRIPT_BACKOFF_BASE_MS = 30_000;
   const TRANSCRIPT_BACKOFF_MAX_MS = 5 * 60_000;
+  const ANALYSIS_BACKOFF_BASE_MS = 5_000;
+  const ANALYSIS_BACKOFF_MAX_MS = 5 * 60_000;
+  const MAX_TRANSCRIPT_BYTES = 512 * 1024;
 
   let settings = { ...DEFAULT_SETTINGS };
   let scanTimer = null;
@@ -27,6 +32,7 @@
   let transcriptInFlight = 0;
   let transcriptNextStartAt = 0;
   let transcriptFailureStreak = 0;
+  let analysisFailureStreak = 0;
   const cardsByVideoId = new Map();
   const videoById = new Map();
   const analysisQueue = new Map();
@@ -92,6 +98,7 @@
     transcriptPendingIds.clear();
     transcriptRetryIds.clear();
     transcriptFailures.clear();
+    analysisFailureStreak = 0;
     transcriptNeededVideos.clear();
     classificationByVideoId.clear();
     failedVideoIds.clear();
@@ -183,7 +190,14 @@
     try {
       const response = await extensionApi.runtime.sendMessage({ type: "ANALYZE_VIDEOS", videos: batch });
       if (requestGeneration !== generation) return;
-      if (!response?.ok) throw new Error(response?.error || "Analysis lookup failed");
+      if (!response?.ok) {
+        const error = new Error(response?.error || "Analysis lookup failed");
+        error.retryable = response?.retryable !== false;
+        error.retryAfterMs = Number.isFinite(response?.retryAfterMs) ? response.retryAfterMs : null;
+        throw error;
+      }
+
+      analysisFailureStreak = 0;
 
       for (let index = 0; index < batch.length; index += 1) {
         const video = batch[index];
@@ -215,8 +229,13 @@
       removePageNotice();
     } catch (error) {
       showPageNotice("SlopShield cannot reach its API");
-      for (const video of batch) analysisQueue.set(video.videoId, video);
-      retryDelay = 5_000;
+      if (error?.retryable === false) {
+        for (const video of batch) markFailed(video.videoId, "check-failed");
+      } else {
+        for (const video of batch) analysisQueue.set(video.videoId, video);
+        analysisFailureStreak += 1;
+        retryDelay = analysisRetryDelay(error?.retryAfterMs);
+      }
     } finally {
       for (const video of batch) pendingIds.delete(video.videoId);
       if (analysisQueue.size > 0) scheduleAnalysis(retryDelay ?? 220);
@@ -377,6 +396,7 @@
       }, 30_000);
 
       transcriptRequests.set(requestId, {
+        videoId,
         resolve: (result) => {
           window.clearTimeout(timeout);
           resolve(result);
@@ -386,25 +406,38 @@
           reject(error);
         },
       });
-      window.postMessage({ type: TRANSCRIPT_REQUEST, requestId, videoId }, "*");
+      window.postMessage({ type: TRANSCRIPT_REQUEST, requestId, videoId }, location.origin);
     });
   }
 
   function receivePageMessage(event) {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== location.origin || !isPlainRecord(event.data)) return;
     if (event.data?.type === CHANNELS_UPDATED) {
       scheduleScan(0);
       return;
     }
     if (event.data?.type !== TRANSCRIPT_RESPONSE) return;
+    if (!REQUEST_ID.test(event.data.requestId ?? "") || !VIDEO_ID.test(event.data.videoId ?? "")) return;
     const pending = transcriptRequests.get(event.data.requestId);
-    if (!pending) return;
+    if (!pending || pending.videoId !== event.data.videoId) return;
     transcriptRequests.delete(event.data.requestId);
 
-    if (event.data.ok) {
-      pending.resolve(event.data);
+    if (event.data.ok === true) {
+      if (
+        typeof event.data.transcript !== "string" ||
+        event.data.transcript.trim() === "" ||
+        utf8ByteLength(event.data.transcript) > MAX_TRANSCRIPT_BYTES
+      ) {
+        const error = new Error("YouTube transcript response was invalid");
+        error.retryable = false;
+        pending.reject(error);
+        return;
+      }
+      pending.resolve({ transcript: event.data.transcript });
     } else {
-      const error = new Error(event.data.error || "YouTube transcript request failed");
+      const error = new Error(typeof event.data.error === "string"
+        ? event.data.error.slice(0, 240)
+        : "YouTube transcript request failed");
       error.retryable = event.data.retryable !== false;
       pending.reject(error);
     }
@@ -438,7 +471,7 @@
 
     const url = new URL(anchor.href, location.origin);
     const videoId = url.searchParams.get("v");
-    if (!videoId) return null;
+    if (!VIDEO_ID.test(videoId ?? "")) return null;
 
     const known = videoById.get(videoId);
     const annotation = readChannelAnnotation(card, videoId);
@@ -601,5 +634,22 @@
 
   function isShortsPage() {
     return location.pathname.startsWith("/shorts/");
+  }
+
+  function analysisRetryDelay(retryAfterMs) {
+    const exponentialDelay = Math.min(
+      ANALYSIS_BACKOFF_MAX_MS,
+      ANALYSIS_BACKOFF_BASE_MS * 2 ** Math.max(0, analysisFailureStreak - 1),
+    );
+    const jitteredDelay = exponentialDelay * (0.8 + Math.random() * 0.4);
+    return Math.max(Number(retryAfterMs) || 0, jitteredDelay);
+  }
+
+  function isPlainRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function utf8ByteLength(value) {
+    return new TextEncoder().encode(value).byteLength;
   }
 })();
